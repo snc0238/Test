@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ESP32S3 CAM 魔方调试</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #111827;
+      --panel: #1f2937;
+      --panel-soft: #243244;
+      --line: #334155;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    .page {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 16px;
+      display: grid;
+      grid-template-columns: minmax(320px, 1.2fr) minmax(320px, 1fr);
+      gap: 16px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    .panel-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--line);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+
+    .panel-title {
+      font-size: 18px;
+      font-weight: 700;
+    }
+
+    .panel-body {
+      padding: 16px;
+    }
+
+    .badge-row, .btn-row, .coord-list, .stats {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .badge {
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--panel-soft);
+      border: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .preview-wrap {
+      position: relative;
+      width: 100%;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #000;
+      aspect-ratio: 4 / 3;
+      border: 1px solid var(--line);
+    }
+
+    #preview {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: block;
+      background: #000;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .marker {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      margin-left: -11px;
+      margin-top: -11px;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      background: rgba(56, 189, 248, 0.85);
+      box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.75);
+      pointer-events: auto;
+      touch-action: none;
+      cursor: grab;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      user-select: none;
+    }
+
+    .marker.dragging {
+      cursor: grabbing;
+      background: rgba(245, 158, 11, 0.95);
+    }
+
+    button {
+      border: 1px solid var(--line);
+      background: var(--panel-soft);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 14px;
+      cursor: pointer;
+      font-size: 14px;
+      min-height: 42px;
+    }
+
+    button.primary { background: #0f4c66; border-color: #146c94; }
+    button.success { background: #174b2d; border-color: #1f7a43; }
+    button.warn { background: #5e4209; border-color: #8a610d; }
+    button.danger { background: #5d1919; border-color: #893030; }
+
+    .coord-item, .card {
+      background: var(--panel-soft);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 10px 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .status {
+      min-height: 48px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #0f172a;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      white-space: pre-wrap;
+      line-height: 1.5;
+    }
+
+    .sub-title {
+      margin: 0 0 12px;
+      font-size: 15px;
+      color: var(--text);
+    }
+
+    .current-grid {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(72px, 1fr));
+      gap: 8px;
+    }
+
+    .current-cell {
+      min-height: 66px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px;
+      color: #111827;
+    }
+
+    .cube-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(38px, 1fr));
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .cube-cell {
+      min-height: 52px;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      text-align: center;
+      padding: 4px;
+      color: #111827;
+      background: #475569;
+    }
+
+    .cube-cell.empty {
+      background: transparent;
+      border-style: dashed;
+      color: transparent;
+    }
+
+    .hint {
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    @media (max-width: 960px) {
+      .page {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 600px) {
+      .cube-grid {
+        grid-template-columns: repeat(12, minmax(24px, 1fr));
+      }
+
+      .cube-cell {
+        min-height: 38px;
+        font-size: 10px;
+      }
+
+      .current-grid {
+        grid-template-columns: repeat(3, minmax(72px, 1fr));
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title">视觉标定与采集</div>
+        <div class="badge-row">
+          <div class="badge" id="connState">WS: 未连接</div>
+          <div class="badge" id="wifiInfo">AP: --</div>
+          <div class="badge" id="captureInfo">已采集: 0 / 3</div>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="preview-wrap" id="previewWrap">
+          <img id="preview" alt="camera preview">
+          <div class="overlay" id="overlay"></div>
+        </div>
+
+        <div style="height: 14px;"></div>
+
+        <div class="btn-row">
+          <button class="primary" id="btnSave">保存坐标</button>
+          <button id="btnDetect">识别当前18块</button>
+          <button class="warn" id="btnCalibrate">RGB565校准</button>
+          <button class="success" data-group="UR">采集 UR</button>
+          <button class="success" data-group="FD">采集 FD</button>
+          <button class="success" data-group="LB">采集 LB</button>
+          <button class="warn" id="btnReload">刷新状态</button>
+          <button class="danger" id="btnReset">清空54块</button>
+        </div>
+
+        <div style="height: 14px;"></div>
+
+        <h3 class="sub-title">标定点坐标</h3>
+        <div class="coord-list" id="coordList"></div>
+
+        <div style="height: 14px;"></div>
+
+        <h3 class="sub-title">状态日志</h3>
+        <div class="status" id="statusBox">等待连接设备...</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-header">
+        <div class="panel-title">颜色识别结果</div>
+        <div class="badge-row">
+          <div class="badge" id="frameInfo">Frame: --</div>
+          <div class="badge" id="groupInfo">当前组: --</div>
+        </div>
+      </div>
+      <div class="panel-body">
+        <h3 class="sub-title">当前18块</h3>
+        <div class="current-grid" id="currentGrid"></div>
+
+        <div style="height: 18px;"></div>
+
+        <h3 class="sub-title">54块展开图 (9 x 12)</h3>
+        <p class="hint">按固定朝向采集: `U=白`、`R=红`、`F=绿`、`D=黄`、`L=橙`、`B=蓝`。三次采集分别对应 `UR`、`FD`、`LB`。</p>
+        <div class="cube-grid" id="cubeGrid"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const overlay = document.getElementById('overlay');
+    const coordList = document.getElementById('coordList');
+    const statusBox = document.getElementById('statusBox');
+    const currentGrid = document.getElementById('currentGrid');
+    const cubeGrid = document.getElementById('cubeGrid');
+    const connState = document.getElementById('connState');
+    const wifiInfo = document.getElementById('wifiInfo');
+    const captureInfo = document.getElementById('captureInfo');
+    const frameInfo = document.getElementById('frameInfo');
+    const groupInfo = document.getElementById('groupInfo');
+    const preview = document.getElementById('preview');
+
+    const COLOR_STYLE = {
+      '?': { bg: '#475569', fg: '#e5e7eb' },
+      W: { bg: '#f8fafc', fg: '#0f172a' },
+      R: { bg: '#ef4444', fg: '#ffffff' },
+      G: { bg: '#22c55e', fg: '#052e16' },
+      Y: { bg: '#facc15', fg: '#422006' },
+      O: { bg: '#fb923c', fg: '#431407' },
+      B: { bg: '#3b82f6', fg: '#eff6ff' }
+    };
+
+    const NET_MAP = new Array(108).fill(-1);
+    function fillFace(startRow, startCol, baseIndex) {
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) {
+          NET_MAP[(startRow + r) * 12 + startCol + c] = baseIndex + r * 3 + c;
+        }
+      }
+    }
+    fillFace(0, 3, 0);
+    fillFace(3, 6, 9);
+    fillFace(3, 3, 18);
+    fillFace(6, 3, 27);
+    fillFace(3, 0, 36);
+    fillFace(3, 9, 45);
+
+    let ws = null;
+    let frameWidth = 320;
+    let frameHeight = 240;
+    let points = [
+      { x: 50, y: 180 },
+      { x: 145, y: 170 },
+      { x: 245, y: 160 },
+      { x: 65, y: 80 },
+      { x: 155, y: 70 },
+      { x: 260, y: 60 }
+    ];
+    let cubeColors = '?'.repeat(54);
+    let currentItems = [];
+    let lastFrameUrl = null;
+
+    function setStatus(text) {
+      statusBox.textContent = text;
+    }
+
+    function styleFor(letter) {
+      return COLOR_STYLE[letter] || COLOR_STYLE['?'];
+    }
+
+    function updateBadges(meta = {}) {
+      if (meta.apName || meta.ip) {
+        wifiInfo.textContent = `AP: ${meta.apName || '--'}  IP: ${meta.ip || '--'}`;
+      }
+      if (typeof meta.captureMask === 'number') {
+        const count = ((meta.captureMask >> 0) & 1) + ((meta.captureMask >> 1) & 1) + ((meta.captureMask >> 2) & 1);
+        captureInfo.textContent = `已采集: ${count} / 3`;
+      }
+      frameInfo.textContent = `Frame: ${frameWidth} x ${frameHeight}`;
+      if (meta.lastGroup) {
+        groupInfo.textContent = `当前组: ${meta.lastGroup}`;
+      }
+    }
+
+    function renderMarkers() {
+      overlay.innerHTML = '';
+      points.forEach((pt, idx) => {
+        const marker = document.createElement('div');
+        marker.className = 'marker';
+        marker.textContent = idx;
+        marker.dataset.index = String(idx);
+        placeMarker(marker, pt);
+        enableDrag(marker, idx);
+        overlay.appendChild(marker);
+      });
+      renderCoordList();
+    }
+
+    function placeMarker(marker, pt) {
+      const x = (pt.x / frameWidth) * 100;
+      const y = (pt.y / frameHeight) * 100;
+      marker.style.left = `${x}%`;
+      marker.style.top = `${y}%`;
+    }
+
+    function clamp(val, min, max) {
+      return Math.max(min, Math.min(max, val));
+    }
+
+    function updatePointFromEvent(idx, event) {
+      const rect = overlay.getBoundingClientRect();
+      const x = clamp(event.clientX - rect.left, 0, rect.width);
+      const y = clamp(event.clientY - rect.top, 0, rect.height);
+      points[idx] = {
+        x: Math.round((x / rect.width) * frameWidth),
+        y: Math.round((y / rect.height) * frameHeight)
+      };
+      renderMarkers();
+    }
+
+    function enableDrag(marker, idx) {
+      const onMove = (event) => {
+        updatePointFromEvent(idx, event);
+      };
+      const onUp = () => {
+        marker.classList.remove('dragging');
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      marker.addEventListener('pointerdown', (event) => {
+        marker.classList.add('dragging');
+        marker.setPointerCapture(event.pointerId);
+        updatePointFromEvent(idx, event);
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+      });
+    }
+
+    function renderCoordList() {
+      coordList.innerHTML = '';
+      points.forEach((pt, idx) => {
+        const item = document.createElement('div');
+        item.className = 'coord-item';
+        item.textContent = `P${idx}: (${pt.x}, ${pt.y})`;
+        coordList.appendChild(item);
+      });
+    }
+
+    function renderCurrent(items) {
+      currentGrid.innerHTML = '';
+      if (!items.length) {
+        for (let i = 0; i < 18; i++) {
+          const empty = document.createElement('div');
+          empty.className = 'current-cell';
+          empty.textContent = `${i}: ?`;
+          empty.style.background = '#64748b';
+          empty.style.color = '#e5e7eb';
+          currentGrid.appendChild(empty);
+        }
+        return;
+      }
+
+      items.forEach((item) => {
+        const cell = document.createElement('div');
+        const style = styleFor(item.c);
+        cell.className = 'current-cell';
+        cell.style.background = style.bg;
+        cell.style.color = style.fg;
+        cell.textContent = `${item.cubeIndex}:${item.c}`;
+        cell.title = `slot=${item.slot}, H=${item.h}, S=${item.s}, V=${item.v}, 置信=${item.p}%`;
+        currentGrid.appendChild(cell);
+      });
+    }
+
+    function renderCube() {
+      cubeGrid.innerHTML = '';
+      for (let i = 0; i < NET_MAP.length; i++) {
+        const cubeIndex = NET_MAP[i];
+        const cell = document.createElement('div');
+        if (cubeIndex < 0) {
+          cell.className = 'cube-cell empty';
+          cell.textContent = '.';
+        } else {
+          const letter = cubeColors[cubeIndex] || '?';
+          const style = styleFor(letter);
+          cell.className = 'cube-cell';
+          cell.style.background = style.bg;
+          cell.style.color = style.fg;
+          cell.textContent = `${cubeIndex}:${letter}`;
+        }
+        cubeGrid.appendChild(cell);
+      }
+    }
+
+    function send(text) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        setStatus('WebSocket 未连接，无法发送命令。');
+        return;
+      }
+      ws.send(text);
+    }
+
+    function savePoints() {
+      const payload = points.map((pt) => `${pt.x},${pt.y}`).join(';');
+      send(`save_points:${payload}`);
+      setStatus('正在保存坐标...');
+    }
+
+    function handleTextMessage(data) {
+      let msg;
+      try {
+        msg = JSON.parse(data);
+      } catch (err) {
+        setStatus(`收到非 JSON 消息: ${data}`);
+        return;
+      }
+
+      if (Array.isArray(msg.points) && msg.points.length === 6) {
+        points = msg.points.map((pt) => ({ x: pt.x, y: pt.y }));
+        renderMarkers();
+      }
+
+      if (typeof msg.frameWidth === 'number') frameWidth = msg.frameWidth;
+      if (typeof msg.frameHeight === 'number') frameHeight = msg.frameHeight;
+      if (typeof msg.cubeColors === 'string' && msg.cubeColors.length >= 54) cubeColors = msg.cubeColors.slice(0, 54);
+      if (Array.isArray(msg.items)) currentItems = msg.items;
+
+      if (msg.type === 'hello' || msg.type === 'state' || msg.type === 'cube' || msg.type === 'detect') {
+        updateBadges(msg);
+        renderCurrent(currentItems);
+        renderCube();
+      }
+
+      if (msg.message) {
+        setStatus(msg.message);
+      }
+    }
+
+    function connect() {
+      const url = `ws://${location.hostname}:81/`;
+      ws = new WebSocket(url);
+      ws.binaryType = 'blob';
+
+      ws.onopen = () => {
+        connState.textContent = 'WS: 已连接';
+        connState.style.color = '#22c55e';
+        send('hello');
+        send('load');
+      };
+
+      ws.onclose = () => {
+        connState.textContent = 'WS: 已断开';
+        connState.style.color = '#ef4444';
+        setTimeout(connect, 1500);
+      };
+
+      ws.onerror = () => {
+        setStatus('WebSocket 通信异常，请检查设备是否已开机。');
+      };
+
+      ws.onmessage = (event) => {
+        if (typeof event.data === 'string') {
+          handleTextMessage(event.data);
+          return;
+        }
+
+        if (lastFrameUrl) {
+          URL.revokeObjectURL(lastFrameUrl);
+        }
+        lastFrameUrl = URL.createObjectURL(event.data);
+        preview.src = lastFrameUrl;
+      };
+    }
+
+    document.getElementById('btnSave').addEventListener('click', savePoints);
+    document.getElementById('btnDetect').addEventListener('click', () => {
+      send('detect');
+      setStatus('正在识别当前画面中的 18 个色块...');
+    });
+    document.getElementById('btnCalibrate').addEventListener('click', () => {
+      send('calibrate_rgb565');
+      setStatus('正在执行 RGB565 校准，请查看串口与页面返回...');
+    });
+    document.getElementById('btnReload').addEventListener('click', () => send('load'));
+    document.getElementById('btnReset').addEventListener('click', () => {
+      send('reset_cube');
+      setStatus('已请求清空 54 个色块。');
+    });
+
+    document.querySelectorAll('[data-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const group = btn.dataset.group;
+        send(`capture:${group}`);
+        setStatus(`正在采集 ${group} 组的 18 个色块...`);
+      });
+    });
+
+    renderMarkers();
+    renderCurrent([]);
+    renderCube();
+    connect();
+  </script>
+</body>
+</html>
